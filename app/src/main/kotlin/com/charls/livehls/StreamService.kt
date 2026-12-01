@@ -23,6 +23,7 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.DisplayMetrics
@@ -242,7 +243,7 @@ class StreamService : Service() {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // a keyframe every second: segments can start anywhere
         // A still screen produces no new frames; repeat the last one so the stream keeps flowing.
-        fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 80_000L)
+        fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 33_333L)
 
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -268,6 +269,16 @@ class StreamService : Service() {
         var firstCodecUs = -1L
         var anchorUs = 0L
         var lastUs = -1L
+        var lastSyncNs = System.nanoTime()
+        val t = System.nanoTime()
+        if (t - lastSyncNs > 1_000_000_000L) {
+            lastSyncNs = t
+            safely {
+                codec.setParameters(Bundle().apply {
+                    putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                })
+            }
+        }
         while (running) {
             val idx = try {
                 codec.dequeueOutputBuffer(info, 20_000)
