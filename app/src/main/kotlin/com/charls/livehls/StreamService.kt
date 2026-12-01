@@ -56,6 +56,7 @@ class StreamService : Service() {
 
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
+    private var relay: GlFrameRelay? = null
     private var videoCodec: MediaCodec? = null
     private var audioCodec: MediaCodec? = null
     private var mic: AudioRecord? = null
@@ -195,6 +196,8 @@ class StreamService : Service() {
         server = null
         safely { display?.release() }
         display = null
+        safely { relay?.stop() }
+        relay = null
         safely { videoCodec?.stop() }
         safely { videoCodec?.release() }
         videoCodec = null
@@ -243,13 +246,16 @@ class StreamService : Service() {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // a keyframe every second: segments can start anywhere
         // A still screen produces no new frames; repeat the last one so the stream keeps flowing.
-        fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 33_333L)
-
+        //
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = codec.createInputSurface()
+        val encoderSurface = codec.createInputSurface()
         codec.start()
         videoCodec = codec
+
+        val gl = GlFrameRelay(w, h, encoderSurface, 30)
+        val surface = gl.start()
+        relay = gl
 
         display = proj.createVirtualDisplay(
             "livehls", w, h, resources.displayMetrics.densityDpi,
